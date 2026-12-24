@@ -1,0 +1,219 @@
+#include <iostream>
+#include <string>
+#include <sstream>
+#include <random>
+#include <chrono>
+#include <cstdlib>
+#ifdef _WIN32
+#include <windows.h>
+#endif
+using namespace std;
+
+const int N = 100;
+const int RUNS = 1000;          // сколько раз повторяем замер
+volatile long long sink = 0;    // чтобы компилятор не выкинул вычисления при замере
+
+using Clock = chrono::steady_clock;
+
+double microsecondsSince(Clock::time_point start) {
+    return chrono::duration<double, micro>(Clock::now() - start).count();
+}
+// ввод целого числа с проверкой
+int readInt(const string& text, int low, int high) {
+    while (true) {
+        cout << text;
+        string line;
+        if (!getline(cin, line)) exit(0);
+        stringstream ss(line);
+        int x;
+        char extra;
+        if (ss >> x && !(ss >> extra) && x >= low && x <= high) return x;
+        cout << "Ошибка, нужно целое число от " << low << " до " << high << endl;
+    }
+}
+
+void printArray(const int a[]) {
+    for (int i = 0; i < N; i++) {
+        cout << a[i] << " ";
+        if ((i + 1) % 20 == 0) cout << endl;
+    }
+}
+
+void copyArray(const int from[], int to[]) {
+    for (int i = 0; i < N; i++) to[i] = from[i];
+}
+
+void randomArray(int a[]) {
+    static mt19937 gen(random_device{}());
+    uniform_int_distribution<> d(-99, 99);
+    for (int i = 0; i < N; i++) a[i] = d(gen);
+}
+
+void manualArray(int a[]) {
+    cout << "Введите " << N << " чисел от -99 до 99 (по одному в строке)" << endl;
+    for (int i = 0; i < N; i++) {
+        a[i] = readInt("a[" + to_string(i) + "] = ", -99, 99);
+    }
+}
+
+void bubbleSort(int a[], int n) {
+    for (int i = 0; i < n - 1; i++)
+        for (int j = 0; j < n - 1 - i; j++)
+            if (a[j] > a[j + 1]) swap(a[j], a[j + 1]);
+}
+
+void insertionSort(int a[], int n) {
+    for (int i = 1; i < n; i++) {
+        int key = a[i];
+        int j = i - 1;
+        while (j >= 0 && a[j] > key) {
+            a[j + 1] = a[j];
+            j--;
+        }
+        a[j + 1] = key;
+    }
+}
+
+void selectionSort(int a[], int n) {
+    for (int i = 0; i < n - 1; i++) {
+        int m = i;
+        for (int j = i + 1; j < n; j++)
+            if (a[j] < a[m]) m = j;
+        swap(a[i], a[m]);
+    }
+}
+
+void cocktailSort(int a[], int n) {
+    int left = 0, right = n - 1;
+    while (left < right) {
+        for (int i = left; i < right; i++)
+            if (a[i] > a[i + 1]) swap(a[i], a[i + 1]);
+        right--;
+        for (int i = right; i > left; i--)
+            if (a[i - 1] > a[i]) swap(a[i - 1], a[i]);
+        left++;
+    }
+}
+
+void quickSort(int a[], int left, int right) {
+    int i = left, j = right;
+    int pivot = a[(left + right) / 2];
+    while (i <= j) {
+        while (a[i] < pivot) i++;
+        while (a[j] > pivot) j--;
+        if (i <= j) {
+            swap(a[i], a[j]);
+            i++;
+            j--;
+        }
+    }
+    if (left < j) quickSort(a, left, j);
+    if (i < right) quickSort(a, i, right);
+}
+
+void quickSortAll(int a[], int n) {
+    quickSort(a, 0, n - 1);
+}
+
+void testSort(const string& name, void (*sortFunc)(int[], int), const int a[]) {
+    int tmp[N];
+    double total = 0;
+    for (int r = 0; r < RUNS; r++) {
+        copyArray(a, tmp);      // каждый раз сортируем исходные данные
+        auto t = Clock::now();
+        sortFunc(tmp, N);
+        total += microsecondsSince(t);
+        sink = sink + tmp[0];
+    }
+    cout << name << ": " << total / RUNS << " мкс" << endl;
+}
+
+void findMinMax(const int a[], int& mn, int& mx) {
+    mn = a[0];
+    mx = a[0];
+    for (int i = 1; i < N; i++) {
+        if (a[i] < mn) mn = a[i];
+        if (a[i] > mx) mx = a[i];
+    }
+}
+
+void taskMinMax(const int a[], const int s[]) {
+    int mn = 0, mx = 0;
+
+    auto t = Clock::now();
+    for (int r = 0; r < RUNS; r++) {
+        findMinMax(a, mn, mx);
+        sink = sink + mn + mx;
+    }
+    double unsortedTime = microsecondsSince(t) / RUNS;
+
+    // в отсортированном массиве min первый, max последний
+    t = Clock::now();
+    for (int r = 0; r < RUNS; r++) {
+        sink = sink + s[0] + s[N - 1];
+    }
+    double sortedTime = microsecondsSince(t) / RUNS;
+
+    cout << "min = " << mn << ", max = " << mx << endl;
+    cout << "Неотсортированный: " << unsortedTime << " мкс" << endl;
+    cout << "Отсортированный:   " << sortedTime << " мкс" << endl;
+}
+
+// среднее с округлением (половина округляется от нуля)
+int roundedAverage(int x, int y) {
+    int sum = x + y;
+    if (sum >= 0) return (sum + 1) / 2;
+    return (sum - 1) / 2;
+}
+
+void taskAverage(const int a[]) {
+    int mn, mx;
+    findMinMax(a, mn, mx);
+    int avg = roundedAverage(mn, mx);
+
+    int indexes[N];
+    int count = 0;
+    auto t = Clock::now();
+    for (int i = 0; i < N; i++)
+        if (a[i] == avg) indexes[count++] = i;
+    double time = microsecondsSince(t);
+
+    cout << "Среднее min и max: " << avg << endl;
+    cout << "Индексы: ";
+    for (int i = 0; i < count; i++) cout << indexes[i] << " ";
+    if (count == 0) cout << "таких элементов нет";
+    cout << endl << "Количество: " << count << endl;
+    cout << "Время поиска: " << time << " мкс" << endl;
+}
+
+// сколько элементов меньше x (бинарный поиск границы)
+int countLess(const int s[], int x) {
+    int left = 0, right = N;
+    while (left < right) {
+        int mid = (left + right) / 2;
+        if (s[mid] < x) left = mid + 1;
+        else right = mid;
+    }
+    return left;
+}
+
+int countGreater(const int s[], int x) {
+    int left = 0, right = N;
+    while (left < right) {
+        int mid = (left + right) / 2;
+        if (s[mid] <= x) left = mid + 1;
+        else right = mid;
+    }
+    return N - left;
+}
+
+bool binarySearch(const int s[], int x) {
+    int left = 0, right = N - 1;
+    while (left <= right) {
+        int mid = (left + right) / 2;
+        if (s[mid] == x) return true;
+        if (s[mid] < x) left = mid + 1;
+        else right = mid - 1;
+    }
+    return false;
+}
